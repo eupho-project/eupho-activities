@@ -1,0 +1,51 @@
+manifest_version = 1
+
+[package]
+namespace = "soundlog"
+id = "activities"
+version = "0.1.0"
+# 根 package.toml 自动交付。两个目录递归交付全部文件，包括隐藏文件。
+files = [
+    "launch",
+    "modules/",
+    "vendor/",
+    "pyproject.toml",
+    "uv.lock",
+    ".python-version",
+    "LICENSE",
+    "NOTICE",
+]
+
+[[modules]]
+id = "extract"
+name = "录音活动提取"
+version = "0.1.0"
+protocol = "1.0"
+command = ["./launch", "modules/extract/main.py"]
+startup_timeout_ms = 300000
+
+
+[modules.provides]
+"eupho.processor" = ["2.0"]
+
+[[modules.requires]]
+service = "eupho.task_context"
+version = "3.0"
+optional = false
+
+[[modules]]
+id = "timeline"
+name = "录音活动"
+description = "按日期查看录音中的活动线索、原话和录音位置。"
+version = "0.1.0"
+protocol = "1.0"
+command = ["./launch", "modules/timeline/main.py"]
+startup_timeout_ms = 300000
+
+[modules.provides]
+"eupho.app" = ["2.0"]
+
+[[modules.requires]]
+service = "eupho.context"
+version = "3.0"
+optional = false

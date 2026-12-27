@@ -1,0 +1,6 @@
+Soundlog recording activities
+Modified from eupho-project/eupho-package-template b1628dd094c984ca4e5ec3d804394a8e9393c6e0
+(Apache-2.0). Changes include the package manifest, launcher, processor and
+application entry points, page, query logic, dependency files and tests.
+Bundled uv archives: see vendor/README.md and vendor/LICENSE-*.
+SenseVoice weights and tokens are downloaded separately and are not bundled.
