@@ -4,19 +4,21 @@
 
 ## 安装
 
-适用于已经初始化、安装并启用了 Eupho Core 0.17 的 Linux Tenon 实例。联调基线为 Tenon c504205、Core 7109e41、dev0-3、App 3.0、Context 3.0。以下命令在交互式终端运行，`ROOT` 指向运行根。新装时从当前源码包根执行一行即可：
+适用于已经初始化、安装并启用了 Eupho Core 0.17 的 Linux Tenon 实例。联调基线为 Tenon c504205、Core 7109e41、dev0-3、App 3.0、Context 3.0。新装前请核对目标分支包含 0.2.0。私有仓库需要部署机的 SSH Agent 已加载有读取权限的密钥，并已核验主机密钥。不要在 URL 里放令牌。
+
+在宿主停机时，进入 Tenon 运行根。若已审阅来源及匹配的服务许可，可一行安装并启用。建议用已审阅的完整提交号替代可变的 `dev`。
+
+```bash
+tenon install --git ssh://git@github.com/eupho-project/eupho-activities.git --ref dev --yes --grant-all --enable
+```
+
+`--yes` 跳过交互确认。希望先核对安装预览时去掉它。在已运行的 Tenon 控制台里，从 `install` 开始输入即可。若从本地源码包根交互安装，`ROOT` 指向已初始化的运行根。
 
 ```bash
 tenon --root "${ROOT:?}" install . --grant-all --enable
 ```
 
-如果手上是 Git 仓库，确认目标分支已经包含 0.2.0 再执行。组织私有仓库需要部署机的 SSH Agent 已加载有读取权限的密钥，并已核验主机密钥。不要在 URL 里放令牌。可用已审阅的完整提交号替代 dev。
-
-```bash
-tenon --root "${ROOT:?}" install --git ssh://git@github.com/eupho-project/eupho-activities.git --ref dev --grant-all --enable
-```
-
-在已运行的 Tenon 控制台里，直接输入从 `install` 开始的参数，目录写实际绝对路径。确认预览中的来源、指纹、模块和授权变更。应只有 `soundlog.activities.timeline` 这一个新模块。若看到旧的 extract 或 App 2.0，取消并核对版本。
+交互安装时请确认预览中的来源、指纹、模块和授权变更。应只有 `soundlog.activities.timeline` 这一个新模块。若看到旧的 extract 或 App 2.0，取消并核对版本。
 
 - `--grant-all` 一次性匹配服务，可能给已有模块增加许可。此包只需 timeline 提供 eupho.app、消费 eupho.context，Core 反向授权。若有额外匹配，取消后按[官方指南](https://github.com/eupho-project/tenon-host/blob/c504205/docs/reference/cli.md#install)逐项授权。
 - `--enable` 在线时安排启动，离线安装后需正常启动宿主。首次启动随包 uv 准备 Python 3.14.8 和锁定的 Tenon SDK，需要 Git、基础 GNU 工具、flock、系统 CA、访问公共依赖源的网络。无需 FFmpeg、GPU、转写模型或模型密钥。
@@ -25,7 +27,7 @@ tenon --root "${ROOT:?}" install --git ssh://git@github.com/eupho-project/eupho-
 ## 使用与权限
 
 1. 由管理员安装所需的官方处理器，用户在 Desktop 的「设置 → 模块设置」核对范围、配置并按需授权。ASR 和环境音由 [eupho-audio](https://github.com/eupho-project/eupho-audio) 提供，定位点由 [eupho-location](https://github.com/eupho-project/eupho-location) 提供。已有记录可以直接分析。只有原件没有相应记录时，须先完成处理，安装 App 不会补跑原件。
-2. 使用已加入此版本归档指纹的 Desktop。在「添加应用」中选择「活动时间线」，再到「详情与权限」允许读取记录。安装、个人设置、处理器授权、App 读记录授权各自独立。旧版 Desktop 可能显示未核验，请更新客户端，勿关闭校验。
+2. 使用支持[通用 WebView 宿主](https://github.com/eupho-project/eupho-desktop/pull/29) 的 Desktop。目前内测版只允许默认的 20003 实例分发应用，自建实例上成功安装不代表桌面端能加载页面。在「添加应用」中选择「活动时间线」，再到「详情与权限」允许读取记录。安装、个人设置、处理器授权、App 读记录授权各自独立。
 3. 选择日期和时段，点击活动展开依据。修改个人偏好后点击页面内的刷新。应用设置由宿主渲染，可控制显示摘录、使用定位、合并相邻同类活动的间隔（0–15 分钟，默认 3）。
 4. `records.read` 允许读取本账号所有记录及未来类型。此次实现只查询下列类型。关闭定位会从查询中移除 location，隐藏摘录时文本仅在本次服务端推断中使用。应用无外发、后台读取、原件读取或写记录能力，不留存上下文或坐标。
 
@@ -52,4 +54,4 @@ PYTHONPATH=. python -B "$PKG/tests/integration.py" --tenon "$TENON" --approve "$
 
 联调创建临时宿主、私有 PostgreSQL、回环 HTTP 与合成账号。测试从 Server 合成样本夹具创建临时随记生产者，验证两个来源、前端 Pipe、个人设置和撤权。该夹具不交付，测试不需要真实音频。官方结构化记录匹配由单测覆盖。
 
-前端使用固定文件列表、次序、权限和 ZIP 元数据。0.2.0 default 包 10753 字节，SHA-256 为 `fe12158602d3f365deeb3e057b2030a33155ad67705eb9ad303b88c288315506`。更新资源需同时更新 Desktop 的准入常量和正反例，不能仅信任服务端自报摘要。
+前端使用固定文件列表、次序、权限和 ZIP 元数据。0.2.0 default 包 10753 字节，SHA-256 为 `fe12158602d3f365deeb3e057b2030a33155ad67705eb9ad303b88c288315506`。固定摘要只用于复核此版本和桌面端回归测试。通用宿主根据受信实例提供的目录和应用声明校验前端包。
