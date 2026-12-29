@@ -1,109 +1,128 @@
-"""Run from Eupho Server source using its locked dev environment. Only synthetic inputs."""
+"""Run in the locked Eupho Core dev environment with PYTHONPATH=.
+
+Uses a temporary copy of Core's synthetic integer fixture as a note producer.
+It is never part of the installed activity package.
+"""
 
 import argparse
-import json
 import shutil
 import socket
 import subprocess
-import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from tests.integration.source import ROOT_DIR, init_runtime, install
 from tools import eupho_check as core
+
+from tests.integration import app, tenon
+
+APP = "soundlog.activities.timeline"
+WINDOW = {"start": "2026-12-21T00:00:00Z", "end": "2026-12-22T00:00:00Z"}
+
+
+def notes(root):
+    sample = root / "sample"
+    shutil.copytree(ROOT_DIR / "tests/fixtures/sample", sample)
+    program = sample / "main.py"
+    src = program.read_text().replace('"measurement"', '"note"')
+    begin = src.index('    return [f"count=')
+    end = src.index("def send(", begin)
+    src = (
+        src[:begin]
+        + """    return ["我正在写代码"] if numbers==[1] else ["昨天晚上去吃了火锅"]
+
+
+"""
+        + src[end:]
+    )
+    program.write_text(src)
+    program.chmod(0o700)
+    return sample
+
+
+def verify(c):
+    core.account(c, "activitycheck")
+    tenon.wait_module(c, tenon.PROCESSOR)
+    core.processor_access(c, tenon.PROCESSOR, True)
+    for payload in (b"[1]", b"[2]"):
+        task = tenon.wait_task(c, tenon.upload(c, payload), "succeeded")
+        assert task["result_count"] == 1
+    entry = app.online(c, APP)
+    assert entry["has_settings"]
+    entry = app.access(c, entry, True, [])
+    app.page_for(c, entry)
+    read = app.envelope(entry, "browse", WINDOW)
+    assert app.post(c, read, 403)["permission_request"]["missing_permissions"] == [
+        "records.read"
+    ]
+    entry = app.access(c, entry, True, ["records.read"])
+    result = app.post(c, read)
+    assert result["scanned"] == 2 and len(result["items"]) == 1
+    assert result["items"][0]["name"] == "编程" and "写代码" not in str(result)
+    url = f"{core.API}/users/me/module-settings/{APP}"
+    prefs = c.get(url).raise_for_status().json()
+    c.put(
+        url,
+        json={
+            "base_settings_revision": prefs["settings_revision"],
+            "settings": prefs["settings"] | {"show_quote": True},
+        },
+    ).raise_for_status()
+    assert "写代码" in str(app.post(c, read))
+    app.access(c, entry, True, [])
+    app.post(c, read, 403)
+    print("PASS: frontend, grants, two sources, settings, revocation")
 
 
 def run(args, root):
-    source = Path(__file__).resolve().parents[1]
     runtime = root / "runtime"
-    cli = [str(args.tenon.resolve()), "--root", str(runtime)]
-    fingerprint, targets = core.inspect(cli, source)
-    if fingerprint != args.approve:
-        raise ValueError("review package fingerprint")
-    proc, app = targets
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
-    core.install_core(args.tenon.resolve(), runtime)
+    cli = init_runtime(args.tenon.resolve(), runtime)
+    package = Path(__file__).resolve().parents[1]
+    fp, targets = core.inspect(cli, package)
+    if fp != args.approve or [t.name for t in targets] != [APP]:
+        raise ValueError("Review the package fingerprint and targets")
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    core.install_core(cli, runtime)
     core.initialize(cli, port)
+    install(cli, notes(root))
 
-    def manage(*command):
-        subprocess.run([*cli, *command], check=True, timeout=45)
+    def manage(*cmd):
+        subprocess.run([*cli, *cmd], timeout=45, check=True, stdout=subprocess.DEVNULL)
 
-    manage("install", str(source), "--approve", "--expected-fingerprint", fingerprint)
-    if args.assets:
-        cache = runtime / "cache" / proc.name
-        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
-        for name in ("model.int8.onnx", "tokens.txt"):
-            shutil.copyfile(args.assets / name, cache / name)
-    for target in targets:
-        service = "eupho." + target.role
-        manage("grant", core.CORE, "consume", service)
-        manage("grant", target.name, "provide", service)
-        manage("grant", core.CORE, "provide", target.context)
-        manage("grant", target.name, "consume", target.context)
-    for name in (core.CORE, proc.name, app.name):
-        manage("enable", name)
+    for endpoint, role, service in (
+        (core.CORE, "consume", "eupho.processor"),
+        (tenon.PROCESSOR, "provide", "eupho.processor"),
+        (core.CORE, "provide", "eupho.task_context"),
+        (tenon.PROCESSOR, "consume", "eupho.task_context"),
+    ):
+        manage("grant", endpoint, role, service)
+    manage("enable", core.CORE)
+    manage("enable", tenon.PROCESSOR)
+    manage(
+        "install",
+        str(package),
+        "--grant-all",
+        "--enable",
+        "--yes",
+        "--expected-fingerprint",
+        fp,
+    )
     with (
         core.running(cli) as host,
         core.httpx2.Client(
             base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=15
-        ) as c,
+        ) as client,
     ):
-        for name in (core.CORE, proc.name, app.name):
+        for name in (core.CORE, tenon.PROCESSOR, APP):
             host.wait(name, "Ready", timeout=310)
-        core.account(c, "activitycheck")
-        for _ in range(120):
-            entries = {
-                e["id"]: e
-                for e in c.get(core.API + "/modules")
-                .raise_for_status()
-                .json()["modules"]
-            }
-            if proc.name in entries and app.name in entries:
-                break
-            time.sleep(0.1)
-        else:
-            raise RuntimeError(list(entries))
-        core.check_processor(c, proc, args)
-        entry = core.access(c, entries[app.name], True, ["records.read"])
-        page = core.page_for(c, entry)
-        values = {
-            "view.date": "2026-01-01",
-            "view.start_date": "2026-01-01",
-            "view.end_date": "2026-01-02",
-        }
-
-        def request(slot):
-            return core.post(c, core.envelope(entry, page, slot, values))
-
-        assert request("index") == {"days": ["2026-01-01"]}
-        result = request("load")
-        if args.desktop_fixture:
-            args.desktop_fixture.write_text(
-                json.dumps(
-                    {"app": entry, "page": page, "result": result}, ensure_ascii=False
-                ),
-                encoding="utf8",
-            )
-        rows = result["sheet"]["items"]
-        for row in rows:
-            print(row["text"])
-        assert len(rows) == 4
-        assert all(
-            label in row["text"]
-            for row, label in zip(rows, ["会议", "写作", "用餐", "运动"], strict=True)
-        )
+        verify(client)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--tenon", type=Path, required=True)
-    parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--approve", required=True)
-    parser.add_argument("--desktop-fixture", type=Path)
-    parser.add_argument("--assets", type=Path)
-    parser.add_argument("--media-type", default="audio/wav")
-    parser.add_argument("--duration-ms", type=int)
-    parser.set_defaults(type="audio", format=None, timeout=120)
     with TemporaryDirectory() as tmp:
         run(parser.parse_args(), Path(tmp))

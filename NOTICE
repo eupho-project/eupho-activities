@@ -3,4 +3,5 @@ Modified from eupho-project/eupho-package-template b1628dd094c984ca4e5ec3d804394
 (Apache-2.0). Changes include the package manifest, launcher, processor and
 application entry points, page, query logic, dependency files and tests.
 Bundled uv archives: see vendor/README.md and vendor/LICENSE-*.
-SenseVoice weights and tokens are downloaded separately and are not bundled.
+App 3.0 entry point and launch script adapted from eupho-project/eupho-records
+f9aaf5e (Apache-2.0), changed for timeline inference, SDK and preferences.
