@@ -102,8 +102,9 @@ class TimelineTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(result["items"][0]["evidence"]), 2)
         self.assertNotIn("30.12345", json.dumps(result))
         result = await self.run_query(page(sound), use_location=False)
-        self.assertNotIn(
-            "location", self.callback.await_args.kwargs["arguments"]["filter"]["type"]
+        self.assertEqual(
+            ["location"],
+            self.callback.await_args.kwargs["arguments"]["filter"]["exclude_type"],
         )
         self.assertFalse(result["items"])
 

@@ -46,7 +46,25 @@ function activity(row) {
   }
   return item
 }
-function show({ items, scanned }, start, end) {
+function show({ items, scanned, sources = [], engine, remote }, start, end) {
+  const modes = {
+    llm: '服务器本机模型',
+    remote: '远程模型 · ' + (remote?.model || ''),
+    fallback: '模型暂不可用或记录过多，已使用规则。可缩短时段后重试',
+    unconfigured: '服务器未配置模型，已使用规则',
+    rules: '规则推断',
+    empty: '无可用记录',
+  }
+  if (remote && scanned) {
+    $('destination').textContent =
+      '点击后会将本时段记录的文本片段、类型、标签、相对时间和移动状态发送至 ' +
+      remote.endpoint + '（' + remote.model + '）。隐藏摘录不影响发送，调用可能产生费用。'
+    $('remote').hidden = false
+  }
+  const details = $('analysis')
+  details.textContent = [modes[engine], sources.length ? '读取类型 · ' + sources.join('、') : '']
+    .filter(Boolean).join(' · ')
+  details.hidden = !details.textContent
   if (!items.length) {
     $('status').textContent = scanned
       ? '这段时间有记录，但没有足够依据推断活动。'
@@ -98,11 +116,15 @@ function clear() {
   ++generation
   for (const id of ['chart', 'list', 'ticks', 'filters'])
     $(id).replaceChildren()
+  $('remote').hidden = true
+  $('destination').textContent = ''
+  $('analysis').hidden = true
+  $('analysis').textContent = ''
   $('summary').hidden = true
   $('refresh').disabled = false
   $('status').textContent = '页面已暂停，请刷新。'
 }
-async function load() {
+async function load(remote = false) {
   clear()
   const ticket = generation
   if (!bridge?.call) {
@@ -118,12 +140,12 @@ async function load() {
     end = new Date(start)
   start.setHours(period ? (period - 1) * 6 : 0, 0, 0, 0)
   end.setHours(period ? period * 6 : 24, 0, 0, 0)
-  $('status').textContent = '正在分析记录…'
+  $('status').textContent = remote ? '正在请求远程模型…' : '正在分析记录…'
   $('refresh').disabled = true
   let timer
   try {
     const result = await Promise.race([
-      bridge.call('browse', {
+      bridge.call(remote ? 'browse_remote' : 'browse', {
         start: start.toISOString(),
         end: end.toISOString(),
       }),
@@ -141,7 +163,9 @@ async function load() {
       'module-disabled',
       'invalidated',
     ].includes(e?.code)
-      ? '请先登录，在应用详情中允许读取记录，再重新打开。'
+      ? remote
+        ? '请在应用详情中授权读取记录、调用模型及指定的外发目标。可刷新后继续使用规则。'
+        : '请先登录，在应用详情中允许读取记录，再重新打开。'
       : e?.code === 'input-too-large'
         ? '记录较多，请切换时段查看。'
         : '未能完成分析，请选择较短时段或刷新重试。'
@@ -159,7 +183,8 @@ function change(delta) {
   $('date').value = key(d)
   load()
 }
-$('date').onchange = $('period').onchange = $('refresh').onclick = load
+$('date').onchange = $('period').onchange = $('refresh').onclick = () => load()
+$('analyze').onclick = () => load(true)
 $('back').onclick = () => change(-1)
 $('next').onclick = () => change(1)
 $('today').onclick = () => change(0)

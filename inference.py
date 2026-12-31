@@ -15,6 +15,12 @@ PRIORITY = (
     "运动",
     "用餐",
     "编程",
+    "学习",
+    "阅读",
+    "工作",
+    "购物",
+    "家务",
+    "休息",
     "出行",
     "交谈",
     "键盘操作",
@@ -96,11 +102,26 @@ def current(text):
 
 
 def signal(kind, data, content, show_quote):
-    if kind in ("speech", "note"):
-        text = data.get("text", content)
+    if kind not in ("ambient", "location"):
+        text = data.get("text", content) if kind == "speech" else content
         if not isinstance(text, str):
             raise ValueError
         activity = current(text)
+        # A producer can supply a structured action even when it has no narration.
+        if not activity and kind not in ("speech", "note"):
+            label = data.get("label")
+            if isinstance(label, str):
+                activity = (
+                    label
+                    if label in PRIORITY
+                    else {
+                        "骑行": "出行",
+                        "乘车": "出行",
+                        "慢跑": "运动",
+                        "上楼": "步行",
+                        "下楼": "步行",
+                    }.get(label)
+                )
         if not activity:
             return None
         detail = text[:96] if show_quote else "当下行为线索"
@@ -170,13 +191,14 @@ def combine(active):
     evidence = []
     for key in [name, *support]:
         if key in active:
-            evidence.append(next(iter(active[key].values())))
+            # Overlapping records can independently support the same model label.
+            evidence.extend(active[key].values())
     return name, evidence
 
 
-def infer(intervals, points, gap):
+def infer(intervals, gap):
     events = defaultdict(list)
-    for index, (start, end, item) in enumerate([*intervals, *location_signals(points)]):
+    for index, (start, end, item) in enumerate(intervals):
         events[start].append((index, item, True))
         events[end].append((index, item, False))
     active = defaultdict(dict)
@@ -204,7 +226,9 @@ def infer(intervals, points, gap):
         row = rows[-1]
         row["end"] = u
         for item in evidence:
-            values = row["sources"].setdefault(SOURCES[item.source], [])
+            values = row["sources"].setdefault(
+                SOURCES.get(item.source, item.source), []
+            )
             if len(values) < 2 and item.detail not in values:
                 values.append(item.detail)
     return [

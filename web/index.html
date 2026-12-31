@@ -39,7 +39,12 @@
         </select>
         <button id="refresh">刷新</button>
       </div>
+      <div id="remote" hidden>
+        <p id="destination"></p>
+        <button id="analyze" type="button">使用远程模型分析本时段</button>
+      </div>
       <p id="status" role="status"></p>
+      <p id="analysis" hidden></p>
       <section id="summary" hidden>
         <svg
           id="chart"

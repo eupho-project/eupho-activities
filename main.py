@@ -12,7 +12,8 @@ from tenon_sdk import RpcError, ServiceError, Session
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))  # -I: only add the approved package root.
-from timeline import SETTINGS, Rejected, browse
+from llm import ChatModel  # noqa: E402
+from timeline import SETTINGS, Rejected, browse  # noqa: E402
 
 MANIFEST = tomllib.loads((ROOT / "package.toml").read_text(encoding="utf-8"))
 (MODULE,) = MANIFEST["modules"]
@@ -69,13 +70,36 @@ class Activities:
             "settings": SETTINGS,
         }
         self.writers = set()
+        self.model = None
 
     def binding(self):
         return self.peer.select("eupho.context", CORE, "3.0")
 
     async def initialize(self, config):
-        if config or not self.binding():
-            raise ValueError("unexpected config or missing Core binding")
+        if not self.binding():
+            raise ValueError("missing Core binding")
+        self.model = ChatModel.from_config(config)
+        if self.model and self.model.remote:
+            # The Core checks grants and approved destinations before it invokes us.
+            permissions = ["records.read", "model.invoke", "data.egress"]
+            scope = {
+                "id": "activity_classification",
+                "target": self.model.endpoint,
+                "purpose": f"使用 {self.model.model} 对选定时段的记录进行活动分类",
+                "categories": [
+                    "record_excerpt",
+                    "record_type",
+                    "record_label",
+                    "relative_time",
+                    "movement_state",
+                ],
+            }
+            self.description["requested_permissions"] = permissions
+            self.description["egress_scopes"] = [scope]
+            self.description["exports"]["browse_remote"] = {
+                "permissions": permissions,
+                "scope_ids": [scope["id"]],
+            }
 
     async def close(self):
         for task in self.writers:
@@ -125,12 +149,16 @@ class Activities:
         return {"accepted": True}
 
     async def call(self, key, args, timeout):
-        if args.get("method") != "browse":
+        method = args.get("method")
+        if not isinstance(method, str) or method not in self.description["exports"]:
             return error("method-not-exported")
         if not nonempty(args.get("subject")) or not nonempty(args.get("user_context")):
             return error("permission-denied")
         if set(args) != {"subject", "method", "input", "user_context", "settings"}:
             return error("invalid-input")
+        remote = self.model is not None and self.model.remote
+        # Never upgrade a normal read to a network call, even with use_llm on.
+        allow_model = not remote or method == "browse_remote"
         binding = self.binding()
         loop = asyncio.get_running_loop()
         deadline = loop.time() + min(timeout, 10)
@@ -167,11 +195,24 @@ class Activities:
                     parent_id=key,
                     user_context=args["user_context"],
                     call_core=call_core,
+                    model=self.model if allow_model else None,
+                    deadline=deadline,
                 )
         except Rejected as exc:
             return error(str(exc))
         except OSError:  # includes TimeoutError
             return error("interrupted")
+        if not binding or self.binding() != binding or loop.time() >= deadline:
+            return error("interrupted")
+        if remote and args["settings"]["use_llm"]:
+            body["remote"] = {
+                "endpoint": self.model.endpoint,
+                "model": self.model.model,
+            }
+            if method == "browse" and body["engine"] == "unconfigured":
+                body["engine"] = "rules"
+            elif body["engine"] == "llm":
+                body["engine"] = "remote"
         return {"status": 200, "body": body}
 
     async def invoke(self, key, params):

@@ -203,3 +203,25 @@ footer {
     padding: 16px;
   }
 }
+
+#analysis {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+#remote {
+  margin-top: 16px;
+  padding: 12px;
+  border-radius: 9px;
+  background: var(--subtle);
+}
+#destination {
+  margin: 0 0 10px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#analyze {
+  color: var(--focus);
+}

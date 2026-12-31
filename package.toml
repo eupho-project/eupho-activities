@@ -3,13 +3,14 @@ manifest_version = 1
 [package]
 namespace = "soundlog"
 id = "activities"
-version = "0.2.0"
+version = "0.3.0"
 # 根 package.toml 自动交付。只列出运行所需文件，不递归打包工作目录。
 files = [
     "launch",
     "main.py",
     "timeline.py",
     "inference.py",
+    "llm.py",
     "web/app.js",
     "web/style.css",
     "NOTICE",
@@ -32,8 +33,8 @@ files = [
 [[modules]]
 id = "timeline"
 name = "活动时间线"
-description = "综合语音转写、环境声音和定位记录，按日回顾可能发生的活动和依据。"
-version = "0.2.0"
+description = "综合已授权的各类记录，使用规则或模型推断活动。远程模型仅在单独授权后接收记录片段。"
+version = "0.3.0"
 protocol = "1.0"
 pipe = true
 command = ["./launch"]

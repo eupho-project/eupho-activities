@@ -57,7 +57,8 @@ def verify(c):
     ]
     entry = app.access(c, entry, True, ["records.read"])
     result = app.post(c, read)
-    assert result["scanned"] == 2 and len(result["items"]) == 1
+    assert result["scanned"] == 4 and result["sources"] == ["base", "note"]
+    assert result["engine"] == "unconfigured" and len(result["items"]) == 1
     assert result["items"][0]["name"] == "编程" and "写代码" not in str(result)
     url = f"{core.API}/users/me/module-settings/{APP}"
     prefs = c.get(url).raise_for_status().json()
@@ -65,10 +66,13 @@ def verify(c):
         url,
         json={
             "base_settings_revision": prefs["settings_revision"],
-            "settings": prefs["settings"] | {"show_quote": True},
+            "settings": prefs["settings"]
+            | {"show_quote": True, "record_types": "note", "use_llm": False},
         },
     ).raise_for_status()
-    assert "写代码" in str(app.post(c, read))
+    filtered = app.post(c, read)
+    assert filtered["scanned"] == 2 and filtered["sources"] == ["note"]
+    assert filtered["engine"] == "rules" and "写代码" in str(filtered)
     app.access(c, entry, True, [])
     app.post(c, read, 403)
     print("PASS: frontend, grants, two sources, settings, revocation")
