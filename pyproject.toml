@@ -1,8 +1,8 @@
 [project]
-name = "recording-activities"
-version = "0.1.0"
+name = "eupho-activities"
+version = "0.2.0"
 requires-python = "==3.14.8"
-dependencies = []
+dependencies = ["tenon-module-sdk==0.1.0.dev0"]
 
-[dependency-groups]
-speech = ["sherpa-onnx", "numpy"]
+[tool.uv.sources]
+tenon-module-sdk = { git = "https://github.com/eupho-project/tenon-host.git", rev = "b2a6767ccabf648ef1b9d20d6e86dabde135858a", subdirectory = "sdk/python" }
